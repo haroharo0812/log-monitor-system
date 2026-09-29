@@ -1,0 +1,12 @@
+接続先: .\SQLEXPRESS / LogMonitorDb
+OK   01_dashboard (ダッシュボード)
+OK   02_network_scan (① 端末スキャン)
+OK   03_speed_trace (② 回線速度・通信経路)
+OK   04_sql_health (③ SQL Server 正常性・負荷)
+OK   05_log_collect (④ リアルタイムログ収集)
+OK   06_alerts (⑤ 異常検知・通知)
+OK   07_settings (設定・マスタ)
+OK   08_server_edit ()
+OK   09_log_source_edit ()
+OK   10_alert_rule_edit ()
+OK   11_known_host_list ()

@@ -1,0 +1,44 @@
+{
+  "collector": {
+    "host": "127.0.0.1",
+    "port": 9701,
+    "secret": "logmon-local-secret",
+    "reconnectSeconds": 5
+  },
+  "agent": {
+    "name": "SRV-APP01",
+    "heartbeatSeconds": 30,
+    "batchSize": 100,
+    "flushMs": 500,
+    "pollMs": 500
+  },
+  "sources": [
+    {
+      "name": "application",
+      "type": "file",
+      "path": "sample-logs\\app.log",
+      "encoding": "utf-8",
+      "minSeverity": "TRACE",
+      "readFromBeginning": false,
+      "enabled": true
+    },
+    {
+      "name": "batch-job",
+      "type": "file",
+      "path": "sample-logs\\batch.log",
+      "encoding": "utf-8",
+      "minSeverity": "INFO",
+      "readFromBeginning": false,
+      "enabled": true
+    },
+    {
+      "name": "windows-system",
+      "type": "eventlog",
+      "path": "System",
+      "encoding": "utf-8",
+      "minSeverity": "WARN",
+      "readFromBeginning": false,
+      "enabled": false
+    }
+  ]
+}
