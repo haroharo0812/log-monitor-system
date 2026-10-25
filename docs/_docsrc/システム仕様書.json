@@ -1,0 +1,4275 @@
+{
+ "system": "ログ監視システム",
+ "doc": "システム仕様書",
+ "subtitle": "社内ネットワークの端末・回線・SQL Server・登録サーバーのログを 1 つの画面で監視し、異常時にメールと Teams へ通知する Windows アプリ",
+ "out": "../システム仕様書.pdf",
+ "cover": [
+  [
+   "版数",
+   "第 1.0 版"
+  ],
+  [
+   "発行日",
+   "2026-10-25"
+  ],
+  [
+   "対象",
+   "ログ監視システム (LogMonitor.App / LogMonitor.Core / LogMonitor.Agent 1.0.0・.NET 10)"
+  ],
+  [
+   "動作環境",
+   "Windows 10 / 11・Windows Server 2019 以降・.NET 10・SQL Server 2019 以降 (2022 Express で確認)"
+  ]
+ ],
+ "history": [
+  [
+   "第 1.0 版",
+   "2026-10-25",
+   "初版"
+  ]
+ ],
+ "chapters": [
+  {
+   "title": "システム概要",
+   "sections": [
+    {
+     "title": "目的",
+     "blocks": [
+      {
+       "p": "社内ネットワークとサーバーの状態を、専任の監視要員を置かずに把握できるようにする。監視対象は「同一ネットワーク上の端末」「回線」「SQL Server」「登録サーバーのログ」の 4 つで、異常を検知したときはメールと Teams へ通知する。"
+      }
+     ]
+    },
+    {
+     "title": "対象業務と利用者",
+     "blocks": [
+      {
+       "items": [
+        [
+         "対象業務",
+         "社内ネットワーク・サーバーの運用監視、未登録端末の発見、回線品質と SQL Server 負荷の確認、障害ログの早期検知と連絡"
+        ],
+        [
+         "利用者",
+         "情報システム部門の運用監視担当 (監視端末の Windows ユーザー)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "範囲",
+     "blocks": [
+      {
+       "h3": "対象"
+      },
+      {
+       "ul": [
+        "機能 F01〜F08 (第 3 章)",
+        "監視アプリ (WinForms)、エージェント (コンソール)、検証用ツール 3 本、DB 構築スクリプト"
+       ]
+      },
+      {
+       "h3": "対象外"
+      },
+      {
+       "ul": [
+        "監視対象サーバーへのエージェント自動配布 (手動配布またはグループポリシー等で行う)",
+        "SNMP / WMI によるハードウェア監視",
+        "ログの長期アーカイブ (保持日数を超えたものは削除する)",
+        "利用者認証・権限管理 (Windows 認証で DB に接続する単一利用者の想定)",
+        "常駐サービスとしての常時監視 (監視アプリ起動中のみ動作する仕様)"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "前提",
+     "blocks": [
+      {
+       "ul": [
+        "SQL Server が稼働し、build\\setup-database.ps1 で LogMonitorDb を作成済みであること。",
+        "エージェントから監視端末の TCP 9701 (既定) へ接続できること (監視端末側のファイアウォールで受信を許可する)。",
+        "SQL Server 診断の DMV には VIEW SERVER STATE 権限が必要。",
+        "イベントログ監視は対象ログによってエージェントに管理者権限が要る。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "システム構成",
+   "sections": [
+    {
+     "title": "構成図",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 760 360\" width=\"760\" height=\"360\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\" font-size=\"11.5\">\n<defs><marker id=\"b\" markerWidth=\"9\" markerHeight=\"7\" refX=\"8\" refY=\"3.5\" orient=\"auto\"><polygon points=\"0 0,9 3.5,0 7\" fill=\"#5b6b7b\"/></marker></defs>\n<rect x=\"250\" y=\"20\" width=\"270\" height=\"190\" rx=\"8\" fill=\"#eef3f9\" stroke=\"#6b84a3\"/><text x=\"385\" y=\"42\" text-anchor=\"middle\" font-weight=\"bold\">監視端末 (Windows)</text>\n<rect x=\"265\" y=\"55\" width=\"240\" height=\"140\" rx=\"5\" fill=\"#fff\" stroke=\"#8aa0b8\"/><text x=\"385\" y=\"74\" text-anchor=\"middle\" font-weight=\"bold\">LogMonitor.App (WinForms)</text>\n<text x=\"278\" y=\"96\">画面 (ダッシュボード／①〜⑤／設定)</text><text x=\"278\" y=\"116\">LogCollectorService … TCP 9701</text><text x=\"278\" y=\"136\">AlertEngine … 異常判定</text><text x=\"278\" y=\"156\">NotificationService … SMTP / Webhook</text><text x=\"278\" y=\"176\">Scan / Speed / Trace / SqlHealth</text>\n<rect x=\"20\" y=\"240\" width=\"190\" height=\"90\" rx=\"6\" fill=\"#f4f1ea\" stroke=\"#a3916b\"/><text x=\"115\" y=\"262\" text-anchor=\"middle\" font-weight=\"bold\">監視対象サーバー</text><text x=\"34\" y=\"284\">LogMonitor.Agent</text><text x=\"34\" y=\"304\">ログファイル／イベントログ追跡</text>\n<rect x=\"290\" y=\"260\" width=\"190\" height=\"70\" rx=\"6\" fill=\"#eef6ef\" stroke=\"#6ba37a\"/><text x=\"385\" y=\"285\" text-anchor=\"middle\" font-weight=\"bold\">SQL Server</text><text x=\"385\" y=\"306\" text-anchor=\"middle\">LogMonitorDb (21 表・4 ビュー)</text>\n<rect x=\"560\" y=\"40\" width=\"180\" height=\"60\" rx=\"6\" fill=\"#f6eef0\" stroke=\"#a36b7a\"/><text x=\"650\" y=\"64\" text-anchor=\"middle\" font-weight=\"bold\">SMTP サーバー</text><text x=\"650\" y=\"84\" text-anchor=\"middle\">メール通知</text>\n<rect x=\"560\" y=\"120\" width=\"180\" height=\"60\" rx=\"6\" fill=\"#f6eef0\" stroke=\"#a36b7a\"/><text x=\"650\" y=\"144\" text-anchor=\"middle\" font-weight=\"bold\">Teams Webhook</text><text x=\"650\" y=\"164\" text-anchor=\"middle\">Adaptive / MessageCard</text>\n<rect x=\"560\" y=\"240\" width=\"180\" height=\"90\" rx=\"6\" fill=\"#f2f2f2\" stroke=\"#8a8a8a\"/><text x=\"650\" y=\"262\" text-anchor=\"middle\" font-weight=\"bold\">ネットワーク</text><text x=\"574\" y=\"284\">同一サブネットの端末 (ICMP/ARP)</text><text x=\"574\" y=\"304\">外部宛先 (Ping/HTTP/経路)</text>\n<g stroke=\"#5b6b7b\" stroke-width=\"1.4\" fill=\"none\" marker-end=\"url(#b)\"><path d=\"M150 240 L280 196\"/><line x1=\"385\" y1=\"210\" x2=\"385\" y2=\"258\"/><line x1=\"520\" y1=\"80\" x2=\"558\" y2=\"72\"/><line x1=\"520\" y1=\"150\" x2=\"558\" y2=\"150\"/><line x1=\"505\" y1=\"190\" x2=\"580\" y2=\"238\"/></g>\n<text x=\"120\" y=\"210\" fill=\"#46596b\">TCP 9701 (改行区切り JSON)</text><text x=\"392\" y=\"236\" fill=\"#46596b\">Microsoft.Data.SqlClient</text>\n</svg>",
+       "cap": "システム構成",
+       "desc": "エージェントは監視対象サーバー側から監視端末へ接続する。監視アプリは受信・判定・通知・測定を行い、結果を SQL Server に保存する。"
+      }
+     ]
+    },
+    {
+     "title": "技術スタック",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "区分",
+         "内容"
+        ],
+        "widths": [
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "言語・ランタイム",
+          "C# (LangVersion latest)・.NET 10 (net10.0 / net10.0-windows)"
+         ],
+         [
+          "画面",
+          "Windows Forms。グラフ (ThroughputChart) と指標カード (MetricCard) は外部ライブラリを使わず OnPaint で描画"
+         ],
+         [
+          "DB アクセス",
+          "Microsoft.Data.SqlClient 7.1.0 (パラメーター化 SQL を直接記述)"
+         ],
+         [
+          "エージェント",
+          "System.Diagnostics.EventLog 10.0.12 (イベントログ追跡)"
+         ],
+         [
+          "その他パッケージ",
+          "System.Security.Cryptography.Pkcs 10.0.13 (Core)"
+         ],
+         [
+          "メール",
+          "SMTP を TcpClient で自前実装 (平文／STARTTLS／SMTPS、AUTH LOGIN)"
+         ],
+         [
+          "試験",
+          "xUnit 2.9.3・Microsoft.NET.Test.Sdk 17.14.1・xunit.runner.visualstudio 3.1.4・coverlet.collector 6.0.4"
+         ],
+         [
+          "DB",
+          "SQL Server 2019 以降 (2022 Express で確認)。復旧モデル SIMPLE、AUTO_CLOSE OFF"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "プロジェクト構成",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "プロジェクト",
+         "種別",
+         "役割"
+        ],
+        "widths": [
+         "45mm",
+         "45mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "LogMonitor.Core",
+          "クラスライブラリ (net10.0)",
+          "モデル・データアクセス・業務ロジック"
+         ],
+         [
+          "LogMonitor.App",
+          "Windows Forms (net10.0-windows)",
+          "監視コンソール。コレクタを内蔵する"
+         ],
+         [
+          "LogMonitor.Agent",
+          "コンソール (net10.0-windows)",
+          "監視対象サーバー用エージェント。Core を参照せず Severity / AgentProtocol / LogLineParser だけをソース共有"
+         ],
+         [
+          "LogMonitor.Tests",
+          "xUnit (net10.0)",
+          "単体・結合試験"
+         ],
+         [
+          "LogMonitor.Probe",
+          "コンソール (net10.0)",
+          "画面を開かずに ①②③ を実行"
+         ],
+         [
+          "LogMonitor.NotifySink",
+          "コンソール (net10.0)",
+          "SMTP / HTTP の受信スタブ"
+         ],
+         [
+          "LogMonitor.UiSmoke",
+          "Windows Forms (net10.0-windows)",
+          "全画面のスクリーンショット取得"
+         ]
+        ]
+       }
+      },
+      {
+       "code": "log-monitor-system/\n├─ LogMonitor.slnx\n├─ src/ LogMonitor.Core / LogMonitor.App / LogMonitor.Agent\n├─ tests/LogMonitor.Tests/\n├─ tools/ LogMonitor.Probe / LogMonitor.NotifySink / LogMonitor.UiSmoke\n├─ db/ 01_schema.sql 02_seed_master.sql 03_seed_demo.sql\n├─ build/ setup-database.ps1 setup-test-database.ps1 run-local-verification.ps1\n│         generate-sample-logs.ps1 normalize-sql-encoding.ps1 (screenshots/ received/)\n├─ docs/ 設計書.md 運用手順書.md\n└─ sample-logs/ app.log batch.log sqlerror.log web.log"
+      },
+      {
+       "h3": "Core のレイヤー"
+      },
+      {
+       "items": [
+        [
+         "Models",
+         "Severity / NetworkScan・NetworkHost・KnownHost・LocalSubnet / SpeedTestResult・TraceRouteResult・TraceHop・NicThroughput / SqlHealthSnapshot ほか / TargetServer・LogSource・LogEntry・AgentSession・ServerStatus / AlertRule・Alert・NotificationRecord"
+        ],
+        [
+         "Data",
+         "AppConfig (接続文字列)、SqlDatabase (パラメーター化クエリとトランザクション)、SettingsStore (m_setting のキャッシュ付き読み書き)"
+        ],
+        [
+         "Repositories",
+         "NetworkRepository / ServerRepository / LogRepository / AlertRepository / DiagnosticsRepository"
+        ],
+        [
+         "Services",
+         "NetworkScanService・NetworkUtil / SpeedTestService・TraceRouteService / SqlHealthService / LogCollectorService・AgentProtocol・LogLineParser / AlertEngine / NotificationService・SmtpMailSender・TeamsNotifier / AppServices (簡易 DI)"
+        ]
+       ],
+       "head": "層"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "機能仕様",
+   "sections": [
+    {
+     "title": "機能一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ID",
+         "機能",
+         "画面",
+         "概要"
+        ],
+        "widths": [
+         "13mm",
+         "35mm",
+         "35mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "F01",
+          "端末スキャン",
+          "① 端末スキャン",
+          "サブネット走査・検出端末の保存・既知端末照合"
+         ],
+         [
+          "F02",
+          "回線速度・経路",
+          "② 回線速度・経路",
+          "NIC 実測・ループバック・HTTP・遅延・traceroute"
+         ],
+         [
+          "F03",
+          "SQL Server 診断",
+          "③ SQL Server 診断",
+          "DMV 収集・健全性スコア・明細保存"
+         ],
+         [
+          "F04",
+          "ログ収集",
+          "④ ログ収集",
+          "エージェント受信・保存・リアルタイム表示・マスタ管理・agent.json 書き出し"
+         ],
+         [
+          "F05",
+          "異常検知・通知",
+          "⑤ 異常検知・通知",
+          "ルール判定・アラート・メール/Teams 通知・状態管理"
+         ],
+         [
+          "F06",
+          "設定・履歴",
+          "設定・マスタ",
+          "設定値編集・テスト送信・ログ削除・接続/操作履歴"
+         ],
+         [
+          "F07",
+          "ダッシュボード",
+          "ダッシュボード",
+          "各機能の最新状況の集約表示"
+         ],
+         [
+          "F08",
+          "エージェント",
+          "(コンソール)",
+          "ログファイル/イベントログの追跡と送信"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "F01 端末スキャン",
+     "blocks": [
+      {
+       "items": [
+        [
+         "入力",
+         "対象 CIDR、確認ポート、逆引きの有無、設定 scan.ping_timeout_ms / parallelism / port_timeout_ms"
+        ],
+        [
+         "処理",
+         "1) NetworkUtil.GetLocalSubnets で自端末の NIC から CIDR 候補を求める 2) ExpandHosts で対象を列挙 (上限 8,192 件) 3) SemaphoreSlim で同時数を制限して ICMP を送る (既定 64 並列・500ms) 4) arp -a を正規表現で言語非依存に解析し MAC を補完 (ICMP 無応答でも ARP にあれば検出) 5) 逆引き DNS・TCP ポート確認・OUI からベンダ名 6) 既知端末と照合 (MAC 優先、無ければ IP)。マルチキャスト (224.0.0.0 以上) とブロードキャストは除外"
+        ],
+        [
+         "出力",
+         "t_network_scan・t_network_host、画面の検出一覧、t_operation_log"
+        ],
+        [
+         "例外",
+         "書式不正・上限超過は実行しない。中止は canceled、失敗は failed とメッセージ表示"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "F02 回線速度・経路",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "方式",
+         "内容",
+         "外部通信"
+        ],
+        "widths": [
+         "25mm",
+         "auto",
+         "25mm"
+        ],
+        "rows": [
+         [
+          "nic",
+          "NIC のバイトカウンタ差分から受信・送信 Mbps と使用率を求める (モニタは 1 秒ごと、900ms サンプル)",
+          "不要"
+         ],
+         [
+          "loopback",
+          "自端末内に TCP サーバーを立てて 64MB を転送し、装置上限を測る",
+          "不要"
+         ],
+         [
+          "http",
+          "speed.http_download_url から下り、speed.http_upload_url へ 8MB 上り",
+          "必要"
+         ],
+         [
+          "latency",
+          "speed.ping_target へ ICMP 10 回 (タイムアウト 1 秒)。平均・最小・最大・ジッタ (連続差の平均)・損失率",
+          "対象次第"
+         ],
+         [
+          "trace",
+          "TTL を 1 ずつ増やす ICMP (最大 30 ホップ・2 秒)。各ホップを local / private / cgnat / public に分類し、最初の public を出口として説明",
+          "必要"
+         ]
+        ]
+       }
+      },
+      {
+       "p": "結果は t_speed_test、経路は t_trace_route・t_trace_hop に保存する。失敗時は status=failed とメッセージを残す。"
+      }
+     ]
+    },
+    {
+     "title": "F03 SQL Server 診断",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "分類",
+         "取得元"
+        ],
+        "widths": [
+         "60mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "インスタンス情報・稼働時間",
+          "SERVERPROPERTY / sys.dm_os_sys_info"
+         ],
+         [
+          "CPU 使用率",
+          "sys.dm_os_ring_buffers (RING_BUFFER_SCHEDULER_MONITOR)"
+         ],
+         [
+          "PLE・キャッシュヒット率・接続数・メモリ許可待ち",
+          "sys.dm_os_performance_counters"
+         ],
+         [
+          "バッチ要求／秒・デッドロック",
+          "同上を 1 秒間隔で 2 回読み累計値の差分"
+         ],
+         [
+          "実行中要求・ブロッキング",
+          "sys.dm_exec_requests"
+         ],
+         [
+          "DB サイズ・復旧モデル・バックアップ",
+          "sys.databases / sys.master_files / msdb.dbo.backupset"
+         ],
+         [
+          "ログ使用率",
+          "DBCC SQLPERF(LOGSPACE)"
+         ],
+         [
+          "待ち事象",
+          "sys.dm_os_wait_stats (システム待ちを除外)"
+         ],
+         [
+          "高負荷クエリ",
+          "sys.dm_exec_query_stats + sys.dm_exec_sql_text"
+         ]
+        ]
+       }
+      },
+      {
+       "p": "結果は t_sql_health と明細 3 表に保存する。スコアの計算は第 7 章。読めない項目は NULL として所見に理由を残し、診断は継続する。"
+      }
+     ]
+    },
+    {
+     "title": "F04 ログ収集",
+     "blocks": [
+      {
+       "items": [
+        [
+         "入力",
+         "エージェントからの改行区切り JSON (第 6 章)"
+        ],
+        [
+         "処理",
+         "1) hello で共有シークレットを照合し server_code からサーバーを特定 2) is_enabled=0 なら error を返して拒否 3) ログソースの下限重大度で絞り Channel に積む 4) collector.batch_size (既定 200) 件または collector.flush_ms (既定 1 秒) ごとに 1 トランザクションで登録 5) 登録後に AlertEngine へ渡し、画面へ LogsStored イベントで通知"
+        ],
+        [
+         "出力",
+         "t_log_entry・t_agent_session、画面の受信ログ (2,000 行上限)"
+        ],
+        [
+         "例外",
+         "シークレット不一致・収集対象外・hello 前の送信は error を返す。起動時に前回の「接続中」セッションを閉じる"
+        ],
+        [
+         "マスタ",
+         "サーバー削除時は収集済みログの server_id / source_id を NULL にして残す。agent.json はサーバーとソースの登録内容から作る (bind_address が 0.0.0.0 / :: ならマシン名を host にする)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "F05 異常検知・通知",
+     "blocks": [
+      {
+       "items": [
+        [
+         "入力",
+         "保存されたログ、m_alert_rule、通知設定"
+        ],
+        [
+         "処理",
+         "第 7 章の判定でアラートを作り、ルールの通知先へメール・Teams を送る。失敗時は notify.retry_count (既定 2) 回まで再試行"
+        ],
+        [
+         "出力",
+         "t_alert・t_notification (成功・失敗・対象外を問わず記録)"
+        ],
+        [
+         "例外",
+         "送信失敗でも監視は止めない。通知無効時は skipped として記録"
+        ],
+        [
+         "状態管理",
+         "open (未対応) → ack (確認済、確認日時・確認者) → closed (対応済)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "F06 設定・履歴 / F07 ダッシュボード",
+     "blocks": [
+      {
+       "ul": [
+        "設定値は変更があったキーだけを SetMany で保存し、操作履歴に記録する。",
+        "古いログの削除は received_at が app.log_retention_days 日より前の行を対象にする。",
+        "ダッシュボードは app.dashboard_refresh_sec (最小 5 秒) ごとに各リポジトリから集計を読み直す。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "F08 エージェント",
+     "blocks": [
+      {
+       "ul": [
+        "ファイルは FileShare.ReadWrite | Delete で開き、書き込み中でも読む。",
+        "起動時は既定で末尾から読む (--from-beginning または readFromBeginning で先頭から)。",
+        "ファイルサイズが縮んだらローテーションとみなし先頭から読み直す。",
+        "改行で終わっていない最終行は書き込み途中とみなし次回へ繰り越す。",
+        "切断中のログは最大 20,000 行保持し、超えた分は古いものから捨てる。reconnectSeconds (既定 5) ごとに再接続。",
+        "イベントログは種別 (Error / Warning など) を重大度へ対応付ける。",
+        "heartbeatSeconds (既定 30) ごとに ping、batchSize (既定 100) / flushMs (既定 500) でまとめて送る。pollMs (既定 500) でファイルを監視。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "画面仕様",
+   "sections": [
+    {
+     "title": "画面一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "画面 ID",
+         "クラス (ファイル)",
+         "画面名",
+         "役割"
+        ],
+        "widths": [
+         "16mm",
+         "62mm",
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "G00",
+          "MainForm (Forms/MainForm.cs)",
+          "メイン画面",
+          "左メニュー・見出し・状態表示・画面切り替え・コレクタ自動開始"
+         ],
+         [
+          "G01",
+          "DashboardView (Views/DashboardView.cs)",
+          "ダッシュボード",
+          "F07"
+         ],
+         [
+          "G02",
+          "NetworkScanView (Views/NetworkScanView.cs)",
+          "① 端末スキャン",
+          "F01"
+         ],
+         [
+          "G03",
+          "SpeedTestView (Views/SpeedTestView.cs)",
+          "② 回線速度・経路",
+          "F02"
+         ],
+         [
+          "G04",
+          "SqlHealthView (Views/SqlHealthView.cs)",
+          "③ SQL Server 診断",
+          "F03"
+         ],
+         [
+          "G05",
+          "LogCollectView (Views/LogCollectView.cs)",
+          "④ ログ収集",
+          "F04"
+         ],
+         [
+          "G06",
+          "AlertView (Views/AlertView.cs)",
+          "⑤ 異常検知・通知",
+          "F05"
+         ],
+         [
+          "G07",
+          "SettingsView (Views/SettingsView.cs)",
+          "設定・マスタ",
+          "F06"
+         ],
+         [
+          "D01",
+          "ServerEditForm (Forms/ServerForms.cs)",
+          "監視対象サーバーの登録・編集",
+          "m_target_server"
+         ],
+         [
+          "D02",
+          "LogSourceEditForm (Forms/ServerForms.cs)",
+          "ログソースの登録・編集",
+          "m_log_source"
+         ],
+         [
+          "D03",
+          "AlertRuleEditForm (Forms/AlertRuleEditForm.cs)",
+          "異常判定ルールの登録・編集",
+          "m_alert_rule"
+         ],
+         [
+          "D04",
+          "KnownHostListForm (Forms/KnownHostForms.cs)",
+          "既知端末マスタ",
+          "m_known_host 一覧"
+         ],
+         [
+          "D05",
+          "KnownHostEditForm (Forms/KnownHostForms.cs)",
+          "既知端末の登録・編集",
+          "m_known_host"
+         ],
+         [
+          "共通",
+          "WorkspaceView・FormLayout・UiTheme・MetricCard・ThroughputChart",
+          "-",
+          "画面の基底・入力レイアウト・配色・指標カード・グラフ"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "画面遷移",
+     "blocks": [
+      {
+       "p": "G00 の左メニューで G01〜G07 を切り替える (画面は初回表示時に生成し保持する。切り替え時に DeactivateView でタイマーを止め、ActivateView でデータを読み直す)。G01 のカードクリックで G02〜G06、G02 から D04・D05、G05 から D01・D02、G06 から D03 を開く。各ダイアログは「保存」で OK を返し、呼び出し元が一覧を読み直す。"
+      }
+     ]
+    },
+    {
+     "title": "入力項目の検証規則",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "画面",
+         "項目",
+         "規則"
+        ],
+        "widths": [
+         "35mm",
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "G02",
+          "対象サブネット",
+          "CIDR として解釈できること (TryParseCidr)、展開後 8,192 件以下"
+         ],
+         [
+          "G03",
+          "経路の宛先",
+          "空欄不可。HTTP 測定は URL のどちらかが設定済みであること"
+         ],
+         [
+          "D01",
+          "サーバーコード・サーバー名・ホスト名",
+          "必須。サーバーコードは一意 (DB の UNIQUE)"
+         ],
+         [
+          "D02",
+          "ソース名・パス",
+          "必須。サーバー内でソース名一意"
+         ],
+         [
+          "D03",
+          "ルール",
+          "ルール名必須、方式は 4 種のいずれか、keyword/regex はパターン必須、正規表現は構文検査、しきい値 ≥1、期間 ≥1 秒、抑止 ≥0 秒、メール・Teams の少なくとも一方 (AlertRule.Validate)"
+         ],
+         [
+          "D03",
+          "数値",
+          "しきい値 1〜100,000、期間 1〜86,400、抑止 0〜86,400、表示順 0〜9,999 (NumericUpDown)"
+         ],
+         [
+          "D05",
+          "表示名・MAC/IP",
+          "表示名必須、MAC か IP のどちらか必須"
+         ],
+         [
+          "G07",
+          "設定値",
+          "文字列として保存 (型検査なし。読み出し時に GetInt / GetBool で解釈し、解釈できなければ既定値)"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "データ仕様",
+   "sections": [
+    {
+     "title": "データベース概要",
+     "blocks": [
+      {
+       "p": "データベース名 LogMonitorDb (試験用 LogMonitorDb_Test)。照合順序は既定、復旧モデル SIMPLE、AUTO_CLOSE OFF。テーブル 21 (マスタ 7・トランザクション 14)、ビュー 4。作成は db\\01_schema.sql (再実行可能、既存を DROP して作り直す)。"
+      },
+      {
+       "table": {
+        "head": [
+         "区分",
+         "テーブル"
+        ],
+        "widths": [
+         "30mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "マスタ",
+          "m_setting, m_severity, m_oui_vendor, m_known_host, m_target_server, m_log_source, m_alert_rule"
+         ],
+         [
+          "① スキャン",
+          "t_network_scan, t_network_host"
+         ],
+         [
+          "② 速度・経路",
+          "t_speed_test, t_trace_route, t_trace_hop"
+         ],
+         [
+          "③ SQL 診断",
+          "t_sql_health, t_sql_database_stat, t_sql_wait_stat, t_sql_top_query"
+         ],
+         [
+          "④ ログ収集",
+          "t_agent_session, t_log_entry"
+         ],
+         [
+          "⑤ 異常検知",
+          "t_alert, t_notification"
+         ],
+         [
+          "共通",
+          "t_operation_log"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_setting (設定値)",
+     "blocks": [
+      {
+       "p": "設定値"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "setting_key",
+          "nvarchar(64)",
+          "NOT NULL",
+          "PK",
+          "設定キー"
+         ],
+         [
+          "setting_value",
+          "nvarchar(1000)",
+          "NOT NULL",
+          "",
+          "設定値 (既定 '')"
+         ],
+         [
+          "category",
+          "nvarchar(32)",
+          "NOT NULL",
+          "",
+          "区分 (既定 'general')"
+         ],
+         [
+          "description",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "説明"
+         ],
+         [
+          "is_secret",
+          "bit",
+          "NOT NULL",
+          "",
+          "機密フラグ (1=画面で色分け) (既定 0)"
+         ],
+         [
+          "updated_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "更新日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_severity (重大度マスタ)",
+     "blocks": [
+      {
+       "p": "重大度マスタ。severity_rank が大きいほど深刻"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "severity_code",
+          "nvarchar(16)",
+          "NOT NULL",
+          "PK",
+          "重大度コード"
+         ],
+         [
+          "severity_name",
+          "nvarchar(32)",
+          "NOT NULL",
+          "",
+          "名称"
+         ],
+         [
+          "severity_rank",
+          "int",
+          "NOT NULL",
+          "UQ",
+          "順位"
+         ],
+         [
+          "color_hex",
+          "nvarchar(7)",
+          "NOT NULL",
+          "",
+          "表示色 (既定 '#808080')"
+         ],
+         [
+          "sort_no",
+          "int",
+          "NOT NULL",
+          "",
+          "並び順 (既定 0)"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_oui_vendor (MAC 先頭 3 バイト)",
+     "blocks": [
+      {
+       "p": "MAC 先頭 3 バイト (OUI) とベンダ名"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "oui",
+          "nvarchar(8)",
+          "NOT NULL",
+          "PK",
+          "OUI (XX-XX-XX)"
+         ],
+         [
+          "vendor_name",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "ベンダ名"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_known_host (既知端末)",
+     "blocks": [
+      {
+       "p": "既知端末 (棚卸し済み)。mac_address は NULL 以外で一意 (フィルター索引)"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "known_host_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "既知端末 ID"
+         ],
+         [
+          "mac_address",
+          "nvarchar(20)",
+          "NULL",
+          "",
+          "MAC アドレス"
+         ],
+         [
+          "ip_address",
+          "nvarchar(45)",
+          "NULL",
+          "",
+          "IP アドレス"
+         ],
+         [
+          "host_label",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "表示名"
+         ],
+         [
+          "owner_name",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "管理部署・利用者"
+         ],
+         [
+          "device_type",
+          "nvarchar(40)",
+          "NOT NULL",
+          "",
+          "機器種別 (既定 'PC')"
+         ],
+         [
+          "is_approved",
+          "bit",
+          "NOT NULL",
+          "",
+          "許可済み (既定 1)"
+         ],
+         [
+          "note",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "備考"
+         ],
+         [
+          "created_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "作成日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "updated_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "更新日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_network_scan (① スキャン実行履歴)",
+     "blocks": [
+      {
+       "p": "① スキャン実行履歴"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "scan_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "スキャン ID"
+         ],
+         [
+          "started_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "開始日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "finished_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "終了日時"
+         ],
+         [
+          "subnet_cidr",
+          "nvarchar(32)",
+          "NOT NULL",
+          "",
+          "対象サブネット"
+         ],
+         [
+          "scan_mode",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "方式 (既定 'ping+arp')"
+         ],
+         [
+          "total_addresses",
+          "int",
+          "NOT NULL",
+          "",
+          "対象アドレス数 (既定 0)"
+         ],
+         [
+          "alive_count",
+          "int",
+          "NOT NULL",
+          "",
+          "検出台数 (既定 0)"
+         ],
+         [
+          "new_host_count",
+          "int",
+          "NOT NULL",
+          "",
+          "未登録台数 (既定 0)"
+         ],
+         [
+          "duration_ms",
+          "int",
+          "NOT NULL",
+          "",
+          "所要ミリ秒 (既定 0)"
+         ],
+         [
+          "executed_by",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "実行者"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "running／completed／canceled／failed (既定 'running')"
+         ],
+         [
+          "message",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "メッセージ"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_network_host (① 検出端末)",
+     "blocks": [
+      {
+       "p": "① 検出端末 (scan 削除で連鎖削除)"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "host_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "検出端末 ID"
+         ],
+         [
+          "scan_id",
+          "int",
+          "NOT NULL",
+          "FK→t_network_scan.scan_id",
+          "スキャン ID"
+         ],
+         [
+          "ip_address",
+          "nvarchar(45)",
+          "NOT NULL",
+          "",
+          "IP"
+         ],
+         [
+          "mac_address",
+          "nvarchar(20)",
+          "NULL",
+          "",
+          "MAC"
+         ],
+         [
+          "host_name",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "ホスト名"
+         ],
+         [
+          "vendor_name",
+          "nvarchar(120)",
+          "NULL",
+          "",
+          "ベンダ名"
+         ],
+         [
+          "rtt_ms",
+          "int",
+          "NULL",
+          "",
+          "応答ミリ秒"
+         ],
+         [
+          "is_alive",
+          "bit",
+          "NOT NULL",
+          "",
+          "応答あり (既定 1)"
+         ],
+         [
+          "open_ports",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "開放ポート"
+         ],
+         [
+          "discovery_method",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "検出方法 (既定 'ping')"
+         ],
+         [
+          "is_known",
+          "bit",
+          "NOT NULL",
+          "",
+          "既知端末と一致 (既定 0)"
+         ],
+         [
+          "known_host_id",
+          "int",
+          "NULL",
+          "FK→m_known_host.known_host_id",
+          "一致した既知端末"
+         ],
+         [
+          "is_self",
+          "bit",
+          "NOT NULL",
+          "",
+          "自端末 (既定 0)"
+         ],
+         [
+          "detected_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "検出日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_speed_test (② 速度測定の結果)",
+     "blocks": [
+      {
+       "p": "② 速度測定の結果"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "test_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "測定 ID"
+         ],
+         [
+          "measured_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "測定日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "test_mode",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "nic／loopback／http／latency"
+         ],
+         [
+          "target_label",
+          "nvarchar(80)",
+          "NOT NULL",
+          "",
+          "対象の表示名"
+         ],
+         [
+          "target_host",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "宛先"
+         ],
+         [
+          "download_mbps",
+          "decimal(12,3)",
+          "NULL",
+          "",
+          "下り Mbps"
+         ],
+         [
+          "upload_mbps",
+          "decimal(12,3)",
+          "NULL",
+          "",
+          "上り Mbps"
+         ],
+         [
+          "transferred_mb",
+          "decimal(12,3)",
+          "NULL",
+          "",
+          "転送量 MB"
+         ],
+         [
+          "latency_avg_ms",
+          "decimal(10,3)",
+          "NULL",
+          "",
+          "平均遅延"
+         ],
+         [
+          "latency_min_ms",
+          "decimal(10,3)",
+          "NULL",
+          "",
+          "最小遅延"
+         ],
+         [
+          "latency_max_ms",
+          "decimal(10,3)",
+          "NULL",
+          "",
+          "最大遅延"
+         ],
+         [
+          "jitter_ms",
+          "decimal(10,3)",
+          "NULL",
+          "",
+          "ジッタ"
+         ],
+         [
+          "packet_loss_pct",
+          "decimal(6,2)",
+          "NULL",
+          "",
+          "損失率"
+         ],
+         [
+          "nic_name",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "NIC 名"
+         ],
+         [
+          "nic_rx_mbps",
+          "decimal(12,3)",
+          "NULL",
+          "",
+          "NIC 受信 Mbps"
+         ],
+         [
+          "nic_tx_mbps",
+          "decimal(12,3)",
+          "NULL",
+          "",
+          "NIC 送信 Mbps"
+         ],
+         [
+          "link_speed_mbps",
+          "bigint",
+          "NULL",
+          "",
+          "リンク速度"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "ok／failed 等 (既定 'ok')"
+         ],
+         [
+          "message",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "メッセージ"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_trace_route (② 経路測定の結果)",
+     "blocks": [
+      {
+       "p": "② 経路測定の結果"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "trace_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "経路 ID"
+         ],
+         [
+          "measured_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "測定日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "target_host",
+          "nvarchar(200)",
+          "NOT NULL",
+          "",
+          "宛先"
+         ],
+         [
+          "resolved_ip",
+          "nvarchar(45)",
+          "NULL",
+          "",
+          "解決した IP"
+         ],
+         [
+          "hop_count",
+          "int",
+          "NOT NULL",
+          "",
+          "ホップ数 (既定 0)"
+         ],
+         [
+          "reached",
+          "bit",
+          "NOT NULL",
+          "",
+          "到達 (既定 0)"
+         ],
+         [
+          "total_ms",
+          "int",
+          "NOT NULL",
+          "",
+          "所要ミリ秒 (既定 0)"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "状態 (既定 'ok')"
+         ],
+         [
+          "message",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "メッセージ"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_trace_hop (② 経路のホップ)",
+     "blocks": [
+      {
+       "p": "② 経路のホップ (trace 削除で連鎖削除、trace_id+hop_no で一意)"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "hop_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "ホップ ID"
+         ],
+         [
+          "trace_id",
+          "int",
+          "NOT NULL",
+          "FK→t_trace_route.trace_id UQ(複合)",
+          "経路 ID"
+         ],
+         [
+          "hop_no",
+          "int",
+          "NOT NULL",
+          "UQ(複合)",
+          "ホップ番号"
+         ],
+         [
+          "ip_address",
+          "nvarchar(45)",
+          "NULL",
+          "",
+          "応答元 IP"
+         ],
+         [
+          "host_name",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "ホスト名"
+         ],
+         [
+          "rtt_ms",
+          "int",
+          "NULL",
+          "",
+          "応答ミリ秒"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "ok／reached／timeout／error (既定 'ok')"
+         ],
+         [
+          "network_zone",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "local／private／cgnat／public／unknown (既定 'unknown')"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_sql_health (③ 診断 1 回分のヘッダ)",
+     "blocks": [
+      {
+       "p": "③ 診断 1 回分のヘッダ"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "check_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "診断 ID"
+         ],
+         [
+          "measured_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "診断日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "instance_name",
+          "nvarchar(128)",
+          "NOT NULL",
+          "",
+          "インスタンス名"
+         ],
+         [
+          "product_version",
+          "nvarchar(64)",
+          "NULL",
+          "",
+          "製品版数"
+         ],
+         [
+          "edition",
+          "nvarchar(64)",
+          "NULL",
+          "",
+          "エディション"
+         ],
+         [
+          "is_online",
+          "bit",
+          "NOT NULL",
+          "",
+          "接続できた (既定 1)"
+         ],
+         [
+          "uptime_minutes",
+          "int",
+          "NULL",
+          "",
+          "稼働分"
+         ],
+         [
+          "cpu_usage_pct",
+          "decimal(5,2)",
+          "NULL",
+          "",
+          "CPU 使用率"
+         ],
+         [
+          "page_life_expectancy",
+          "bigint",
+          "NULL",
+          "",
+          "PLE 秒"
+         ],
+         [
+          "buffer_cache_hit_ratio",
+          "decimal(6,2)",
+          "NULL",
+          "",
+          "キャッシュヒット率"
+         ],
+         [
+          "batch_requests_per_sec",
+          "decimal(14,2)",
+          "NULL",
+          "",
+          "バッチ要求／秒"
+         ],
+         [
+          "user_connections",
+          "int",
+          "NULL",
+          "",
+          "ユーザー接続数"
+         ],
+         [
+          "active_requests",
+          "int",
+          "NULL",
+          "",
+          "実行中要求数"
+         ],
+         [
+          "blocked_sessions",
+          "int",
+          "NULL",
+          "",
+          "ブロックされたセッション数"
+         ],
+         [
+          "longest_blocking_sec",
+          "int",
+          "NULL",
+          "",
+          "最長ブロック秒"
+         ],
+         [
+          "deadlock_count",
+          "bigint",
+          "NULL",
+          "",
+          "デッドロック数"
+         ],
+         [
+          "total_data_size_mb",
+          "decimal(14,2)",
+          "NULL",
+          "",
+          "データ合計 MB"
+         ],
+         [
+          "tempdb_used_mb",
+          "decimal(14,2)",
+          "NULL",
+          "",
+          "tempdb 使用 MB"
+         ],
+         [
+          "memory_grants_pending",
+          "bigint",
+          "NULL",
+          "",
+          "メモリ許可待ち"
+         ],
+         [
+          "health_score",
+          "int",
+          "NOT NULL",
+          "",
+          "健全性スコア (既定 100)"
+         ],
+         [
+          "health_level",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "good／notice／warn／critical／down (既定 'good')"
+         ],
+         [
+          "message",
+          "nvarchar(1000)",
+          "NULL",
+          "",
+          "所見"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_sql_database_stat (③ データベースごとの明細)",
+     "blocks": [
+      {
+       "p": "③ データベースごとの明細"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "stat_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "明細 ID"
+         ],
+         [
+          "check_id",
+          "int",
+          "NOT NULL",
+          "FK→t_sql_health.check_id",
+          "診断 ID"
+         ],
+         [
+          "database_name",
+          "nvarchar(128)",
+          "NOT NULL",
+          "",
+          "DB 名"
+         ],
+         [
+          "state_desc",
+          "nvarchar(40)",
+          "NOT NULL",
+          "",
+          "状態"
+         ],
+         [
+          "recovery_model",
+          "nvarchar(20)",
+          "NULL",
+          "",
+          "復旧モデル"
+         ],
+         [
+          "data_size_mb",
+          "decimal(14,2)",
+          "NULL",
+          "",
+          "データ MB"
+         ],
+         [
+          "log_size_mb",
+          "decimal(14,2)",
+          "NULL",
+          "",
+          "ログ MB"
+         ],
+         [
+          "log_used_pct",
+          "decimal(6,2)",
+          "NULL",
+          "",
+          "ログ使用率"
+         ],
+         [
+          "compatibility_level",
+          "int",
+          "NULL",
+          "",
+          "互換レベル"
+         ],
+         [
+          "last_full_backup",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "最終フルバックアップ"
+         ],
+         [
+          "last_log_backup",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "最終ログバックアップ"
+         ],
+         [
+          "is_auto_shrink",
+          "bit",
+          "NOT NULL",
+          "",
+          "自動圧縮 (既定 0)"
+         ],
+         [
+          "user_access_desc",
+          "nvarchar(30)",
+          "NULL",
+          "",
+          "アクセスモード"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_sql_wait_stat (③ 待ち事象の明細)",
+     "blocks": [
+      {
+       "p": "③ 待ち事象の明細"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "wait_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "明細 ID"
+         ],
+         [
+          "check_id",
+          "int",
+          "NOT NULL",
+          "FK→t_sql_health.check_id",
+          "診断 ID"
+         ],
+         [
+          "wait_type",
+          "nvarchar(64)",
+          "NOT NULL",
+          "",
+          "待ちの種類"
+         ],
+         [
+          "wait_time_ms",
+          "bigint",
+          "NOT NULL",
+          "",
+          "待ち時間"
+         ],
+         [
+          "waiting_tasks",
+          "bigint",
+          "NOT NULL",
+          "",
+          "待ち回数"
+         ],
+         [
+          "signal_wait_ms",
+          "bigint",
+          "NOT NULL",
+          "",
+          "シグナル待ち"
+         ],
+         [
+          "pct_of_total",
+          "decimal(6,2)",
+          "NOT NULL",
+          "",
+          "割合"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_sql_top_query (③ 高負荷クエリの明細)",
+     "blocks": [
+      {
+       "p": "③ 高負荷クエリの明細"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "query_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "明細 ID"
+         ],
+         [
+          "check_id",
+          "int",
+          "NOT NULL",
+          "FK→t_sql_health.check_id",
+          "診断 ID"
+         ],
+         [
+          "rank_no",
+          "int",
+          "NOT NULL",
+          "",
+          "順位"
+         ],
+         [
+          "database_name",
+          "nvarchar(128)",
+          "NULL",
+          "",
+          "DB 名"
+         ],
+         [
+          "query_text",
+          "nvarchar(2000)",
+          "NULL",
+          "",
+          "クエリ文"
+         ],
+         [
+          "execution_count",
+          "bigint",
+          "NOT NULL",
+          "",
+          "実行回数"
+         ],
+         [
+          "total_worker_ms",
+          "decimal(16,2)",
+          "NOT NULL",
+          "",
+          "CPU 合計"
+         ],
+         [
+          "avg_elapsed_ms",
+          "decimal(16,2)",
+          "NOT NULL",
+          "",
+          "平均時間"
+         ],
+         [
+          "total_logical_reads",
+          "bigint",
+          "NOT NULL",
+          "",
+          "論理読み取り"
+         ],
+         [
+          "last_execution_time",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "最終実行"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_target_server (④ 監視対象サーバー)",
+     "blocks": [
+      {
+       "p": "④ 監視対象サーバー"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "server_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "サーバー ID"
+         ],
+         [
+          "server_code",
+          "nvarchar(32)",
+          "NOT NULL",
+          "UQ",
+          "サーバーコード (= agent.name)"
+         ],
+         [
+          "server_name",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "サーバー名"
+         ],
+         [
+          "host_name",
+          "nvarchar(200)",
+          "NOT NULL",
+          "",
+          "ホスト名"
+         ],
+         [
+          "ip_address",
+          "nvarchar(45)",
+          "NULL",
+          "",
+          "IP"
+         ],
+         [
+          "os_type",
+          "nvarchar(40)",
+          "NOT NULL",
+          "",
+          "OS (既定 'Windows')"
+         ],
+         [
+          "role_name",
+          "nvarchar(60)",
+          "NULL",
+          "",
+          "役割"
+         ],
+         [
+          "agent_version",
+          "nvarchar(32)",
+          "NULL",
+          "",
+          "エージェント版数"
+         ],
+         [
+          "is_enabled",
+          "bit",
+          "NOT NULL",
+          "",
+          "監視対象 (既定 1)"
+         ],
+         [
+          "collect_on_startup",
+          "bit",
+          "NOT NULL",
+          "",
+          "起動時に収集 (既定 1)"
+         ],
+         [
+          "note",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "備考"
+         ],
+         [
+          "created_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "作成日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "updated_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "更新日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_log_source (④ ログソース)",
+     "blocks": [
+      {
+       "p": "④ ログソース (server_id+source_name で一意、サーバー削除で連鎖削除)"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "source_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "ソース ID"
+         ],
+         [
+          "server_id",
+          "int",
+          "NOT NULL",
+          "FK→m_target_server.server_id UQ(複合)",
+          "サーバー ID"
+         ],
+         [
+          "source_name",
+          "nvarchar(80)",
+          "NOT NULL",
+          "UQ(複合)",
+          "ソース名"
+         ],
+         [
+          "source_type",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "file／eventlog (既定 'file')"
+         ],
+         [
+          "source_path",
+          "nvarchar(400)",
+          "NOT NULL",
+          "",
+          "パス／ログ名"
+         ],
+         [
+          "encoding_name",
+          "nvarchar(32)",
+          "NOT NULL",
+          "",
+          "文字コード (既定 'utf-8')"
+         ],
+         [
+          "min_severity",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "取り込む下限重大度 (既定 'DEBUG')"
+         ],
+         [
+          "read_from_beginning",
+          "bit",
+          "NOT NULL",
+          "",
+          "先頭から読む (既定 0)"
+         ],
+         [
+          "is_enabled",
+          "bit",
+          "NOT NULL",
+          "",
+          "収集する (既定 1)"
+         ],
+         [
+          "note",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "備考"
+         ],
+         [
+          "created_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "作成日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "updated_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "更新日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_agent_session (④ エージェント接続の履歴)",
+     "blocks": [
+      {
+       "p": "④ エージェント接続の履歴"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "session_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "セッション ID"
+         ],
+         [
+          "server_id",
+          "int",
+          "NULL",
+          "FK→m_target_server.server_id",
+          "サーバー ID"
+         ],
+         [
+          "agent_name",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "エージェント名"
+         ],
+         [
+          "agent_version",
+          "nvarchar(32)",
+          "NULL",
+          "",
+          "版数"
+         ],
+         [
+          "remote_endpoint",
+          "nvarchar(64)",
+          "NULL",
+          "",
+          "接続元"
+         ],
+         [
+          "connected_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "接続日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "last_heartbeat_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "最終死活確認"
+         ],
+         [
+          "disconnected_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "切断日時"
+         ],
+         [
+          "received_lines",
+          "int",
+          "NOT NULL",
+          "",
+          "受信行数 (既定 0)"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "connected／closed／error／aborted／rejected (既定 'connected')"
+         ],
+         [
+          "message",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "メッセージ"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_log_entry (④ 収集したログ本体)",
+     "blocks": [
+      {
+       "p": "④ 収集したログ本体"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "log_id",
+          "bigint",
+          "NOT NULL",
+          "IDENTITY PK",
+          "ログ ID"
+         ],
+         [
+          "server_id",
+          "int",
+          "NULL",
+          "FK→m_target_server.server_id",
+          "サーバー ID"
+         ],
+         [
+          "source_id",
+          "int",
+          "NULL",
+          "FK→m_log_source.source_id",
+          "ソース ID"
+         ],
+         [
+          "session_id",
+          "int",
+          "NULL",
+          "",
+          "セッション ID"
+         ],
+         [
+          "occurred_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "ログ行の発生日時 (取れなければ受信時刻)"
+         ],
+         [
+          "received_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "受信日時 (判定期間に使う) (既定 SYSDATETIME())"
+         ],
+         [
+          "severity_code",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "重大度 (既定 'INFO')"
+         ],
+         [
+          "severity_rank",
+          "int",
+          "NOT NULL",
+          "",
+          "重大度の順位 (既定 30)"
+         ],
+         [
+          "host_name",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "エージェント名"
+         ],
+         [
+          "source_name",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "ソース名"
+         ],
+         [
+          "message",
+          "nvarchar(2000)",
+          "NOT NULL",
+          "",
+          "本文 (日時と重大度表記を除く)"
+         ],
+         [
+          "raw_line",
+          "nvarchar(4000)",
+          "NULL",
+          "",
+          "元の 1 行"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "m_alert_rule (⑤ 異常判定ルール)",
+     "blocks": [
+      {
+       "p": "⑤ 異常判定ルール"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "rule_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "ルール ID"
+         ],
+         [
+          "rule_name",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "ルール名"
+         ],
+         [
+          "server_id",
+          "int",
+          "NULL",
+          "FK→m_target_server.server_id",
+          "対象サーバー (NULL=全)"
+         ],
+         [
+          "source_id",
+          "int",
+          "NULL",
+          "FK→m_log_source.source_id",
+          "対象ソース (NULL=全)"
+         ],
+         [
+          "match_type",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "severity／keyword／regex／count (既定 'severity')"
+         ],
+         [
+          "pattern",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "キーワード (; 区切り) または正規表現"
+         ],
+         [
+          "min_severity",
+          "nvarchar(16)",
+          "NULL",
+          "",
+          "下限重大度"
+         ],
+         [
+          "threshold_count",
+          "int",
+          "NOT NULL",
+          "",
+          "しきい値件数 (既定 1)"
+         ],
+         [
+          "window_seconds",
+          "int",
+          "NOT NULL",
+          "",
+          "判定期間秒 (既定 60)"
+         ],
+         [
+          "cooldown_seconds",
+          "int",
+          "NOT NULL",
+          "",
+          "再通知抑止秒 (既定 300)"
+         ],
+         [
+          "alert_severity",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "アラート重大度 (既定 'ERROR')"
+         ],
+         [
+          "notify_mail",
+          "bit",
+          "NOT NULL",
+          "",
+          "メール通知 (既定 1)"
+         ],
+         [
+          "notify_teams",
+          "bit",
+          "NOT NULL",
+          "",
+          "Teams 通知 (既定 1)"
+         ],
+         [
+          "mail_to",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "個別宛先"
+         ],
+         [
+          "is_enabled",
+          "bit",
+          "NOT NULL",
+          "",
+          "有効 (既定 1)"
+         ],
+         [
+          "sort_no",
+          "int",
+          "NOT NULL",
+          "",
+          "表示順 (既定 0)"
+         ],
+         [
+          "note",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "備考"
+         ],
+         [
+          "created_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "作成日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "updated_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "更新日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_alert (⑤ 発生したアラート)",
+     "blocks": [
+      {
+       "p": "⑤ 発生したアラート"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "alert_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "アラート ID"
+         ],
+         [
+          "rule_id",
+          "int",
+          "NULL",
+          "FK→m_alert_rule.rule_id",
+          "ルール ID (ルール削除で NULL)"
+         ],
+         [
+          "rule_name",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "ルール名"
+         ],
+         [
+          "server_id",
+          "int",
+          "NULL",
+          "",
+          "サーバー ID"
+         ],
+         [
+          "server_name",
+          "nvarchar(120)",
+          "NULL",
+          "",
+          "サーバー名"
+         ],
+         [
+          "raised_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "発生日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "severity_code",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "重大度"
+         ],
+         [
+          "title",
+          "nvarchar(200)",
+          "NOT NULL",
+          "",
+          "題名"
+         ],
+         [
+          "detail",
+          "nvarchar(2000)",
+          "NULL",
+          "",
+          "詳細"
+         ],
+         [
+          "matched_count",
+          "int",
+          "NOT NULL",
+          "",
+          "該当件数 (既定 1)"
+         ],
+         [
+          "window_seconds",
+          "int",
+          "NOT NULL",
+          "",
+          "判定期間 (既定 0)"
+         ],
+         [
+          "first_log_id",
+          "bigint",
+          "NULL",
+          "",
+          "最初の該当ログ"
+         ],
+         [
+          "last_log_id",
+          "bigint",
+          "NULL",
+          "",
+          "最後の該当ログ"
+         ],
+         [
+          "sample_message",
+          "nvarchar(1000)",
+          "NULL",
+          "",
+          "該当ログの抜粋"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "open／ack／closed (既定 'open')"
+         ],
+         [
+          "acknowledged_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "確認日時"
+         ],
+         [
+          "acknowledged_by",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "確認者"
+         ],
+         [
+          "closed_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "対応済日時"
+         ],
+         [
+          "note",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "備考"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_notification (⑤ 通知の送信記録)",
+     "blocks": [
+      {
+       "p": "⑤ 通知の送信記録 (alert 削除で連鎖削除)"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "notification_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "通知 ID"
+         ],
+         [
+          "alert_id",
+          "int",
+          "NOT NULL",
+          "FK→t_alert.alert_id",
+          "アラート ID"
+         ],
+         [
+          "channel",
+          "nvarchar(16)",
+          "NOT NULL",
+          "",
+          "mail／teams"
+         ],
+         [
+          "destination",
+          "nvarchar(400)",
+          "NULL",
+          "",
+          "宛先"
+         ],
+         [
+          "subject",
+          "nvarchar(200)",
+          "NULL",
+          "",
+          "件名"
+         ],
+         [
+          "body",
+          "nvarchar(max)",
+          "NULL",
+          "",
+          "本文"
+         ],
+         [
+          "status",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "pending／sent／failed／skipped (既定 'pending')"
+         ],
+         [
+          "attempt_count",
+          "int",
+          "NOT NULL",
+          "",
+          "試行回数 (既定 0)"
+         ],
+         [
+          "sent_at",
+          "datetime2(3)",
+          "NULL",
+          "",
+          "送信日時"
+         ],
+         [
+          "error_message",
+          "nvarchar(1000)",
+          "NULL",
+          "",
+          "エラー"
+         ],
+         [
+          "created_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "作成日時 (既定 SYSDATETIME())"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "t_operation_log (操作履歴)",
+     "blocks": [
+      {
+       "p": "操作履歴"
+      },
+      {
+       "table": {
+        "head": [
+         "列名",
+         "型",
+         "NULL",
+         "キー",
+         "説明"
+        ],
+        "rows": [
+         [
+          "op_id",
+          "int",
+          "NOT NULL",
+          "IDENTITY PK",
+          "操作 ID"
+         ],
+         [
+          "occurred_at",
+          "datetime2(3)",
+          "NOT NULL",
+          "",
+          "日時 (既定 SYSDATETIME())"
+         ],
+         [
+          "category",
+          "nvarchar(30)",
+          "NOT NULL",
+          "",
+          "区分"
+         ],
+         [
+          "operation",
+          "nvarchar(120)",
+          "NOT NULL",
+          "",
+          "操作"
+         ],
+         [
+          "detail",
+          "nvarchar(1000)",
+          "NULL",
+          "",
+          "内容"
+         ],
+         [
+          "result",
+          "nvarchar(20)",
+          "NOT NULL",
+          "",
+          "結果 (既定 'ok')"
+         ],
+         [
+          "user_name",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "実行者"
+         ],
+         [
+          "machine_name",
+          "nvarchar(80)",
+          "NULL",
+          "",
+          "端末名"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "31mm",
+         "19mm",
+         "32mm",
+         "auto"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "索引",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "索引",
+         "定義"
+        ],
+        "widths": [
+         "55mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "UX_m_known_host_mac",
+          "m_known_host(mac_address) UNIQUE WHERE mac_address IS NOT NULL"
+         ],
+         [
+          "IX_m_known_host_ip",
+          "m_known_host(ip_address)"
+         ],
+         [
+          "IX_t_network_host_scan / _mac",
+          "t_network_host(scan_id, ip_address) / (mac_address)"
+         ],
+         [
+          "IX_t_speed_test_measured",
+          "t_speed_test(measured_at DESC)"
+         ],
+         [
+          "IX_t_sql_health_measured",
+          "t_sql_health(measured_at DESC)"
+         ],
+         [
+          "IX_t_agent_session_server",
+          "t_agent_session(server_id, connected_at DESC)"
+         ],
+         [
+          "IX_t_log_entry_occurred",
+          "t_log_entry(occurred_at DESC) INCLUDE(severity_rank, server_id)"
+         ],
+         [
+          "IX_t_log_entry_server",
+          "t_log_entry(server_id, occurred_at DESC)"
+         ],
+         [
+          "IX_t_log_entry_severity",
+          "t_log_entry(severity_rank DESC, occurred_at DESC)"
+         ],
+         [
+          "IX_t_alert_raised / _rule",
+          "t_alert(raised_at DESC) / (rule_id, raised_at DESC)"
+         ],
+         [
+          "IX_t_notification_alert",
+          "t_notification(alert_id)"
+         ],
+         [
+          "IX_t_operation_log_at",
+          "t_operation_log(occurred_at DESC)"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "ビュー",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ビュー",
+         "内容"
+        ],
+        "widths": [
+         "45mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "v_log_entry",
+          "t_log_entry にサーバー名 (未登録なら host_name) と重大度名を付けた一覧"
+         ],
+         [
+          "v_alert_summary",
+          "アラートごとのメール成功・Teams 成功・失敗件数"
+         ],
+         [
+          "v_server_status",
+          "サーバーごとの有効ソース数・最終接続日時・ログ件数・最終受信日時"
+         ],
+         [
+          "v_latest_network_host",
+          "検出端末にスキャン日時・サブネット・既知端末の表示名と管理者を付けた一覧"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "ER の関係と削除方針",
+     "blocks": [
+      {
+       "ul": [
+        "m_target_server 1―N m_log_source (CASCADE)、m_target_server 1―N t_agent_session / t_log_entry / m_alert_rule",
+        "m_log_source 1―N t_log_entry / m_alert_rule、m_alert_rule 1―N t_alert、t_alert 1―N t_notification (CASCADE)",
+        "t_network_scan 1―N t_network_host (CASCADE)、m_known_host 1―N t_network_host、t_trace_route 1―N t_trace_hop (CASCADE)、t_sql_health 1―N 明細 3 表 (CASCADE)",
+        "サーバー／ソース削除: 収集済みログの関連付け (server_id / source_id) だけ NULL にして残す。ルール削除: 発生済みアラートの rule_id だけ NULL。既知端末削除: スキャン結果の照合情報だけ外す。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "ファイル形式",
+     "blocks": [
+      {
+       "h3": "appsettings.json (監視アプリ)"
+      },
+      {
+       "code": "{ \"ConnectionStrings\": { \"LogMonitor\": \"Server=.\\\\SQLEXPRESS;Database=LogMonitorDb;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=False;Application Name=LogMonitor;\" } }"
+      },
+      {
+       "h3": "agent.json (エージェント)"
+      },
+      {
+       "table": {
+        "head": [
+         "キー",
+         "既定",
+         "説明"
+        ],
+        "widths": [
+         "55mm",
+         "30mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "collector.host",
+          "127.0.0.1",
+          "コレクタのホスト (必須)"
+         ],
+         [
+          "collector.port",
+          "9701",
+          "ポート"
+         ],
+         [
+          "collector.secret",
+          "-",
+          "共有シークレット"
+         ],
+         [
+          "collector.reconnectSeconds",
+          "5",
+          "再接続間隔"
+         ],
+         [
+          "agent.name",
+          "-",
+          "サーバーコード (必須)"
+         ],
+         [
+          "agent.heartbeatSeconds",
+          "30",
+          "死活確認間隔"
+         ],
+         [
+          "agent.batchSize",
+          "100",
+          "まとめて送る件数"
+         ],
+         [
+          "agent.flushMs",
+          "500",
+          "送信間隔"
+         ],
+         [
+          "agent.pollMs",
+          "500",
+          "ファイル監視間隔"
+         ],
+         [
+          "sources[].name",
+          "-",
+          "ソース名 (必須、1 件以上)"
+         ],
+         [
+          "sources[].type",
+          "file",
+          "file / eventlog"
+         ],
+         [
+          "sources[].path",
+          "-",
+          "パス (相対なら実行フォルダ基準) またはログ名"
+         ],
+         [
+          "sources[].encoding",
+          "utf-8",
+          "文字コード"
+         ],
+         [
+          "sources[].minSeverity",
+          "TRACE",
+          "下限重大度"
+         ],
+         [
+          "sources[].readFromBeginning",
+          "false",
+          "先頭から読む"
+         ],
+         [
+          "sources[].enabled",
+          "true",
+          "収集する"
+         ]
+        ]
+       }
+      },
+      {
+       "h3": "保存先"
+      },
+      {
+       "ul": [
+        "DB: SQL Server の LogMonitorDb",
+        "受信スタブの保存: build\\received\\ (mail_*.eml / mail_*.txt / teams_*.json)",
+        "検証の画面撮影: build\\screenshots\\"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "外部インターフェース",
+   "sections": [
+    {
+     "title": "エージェント通信プロトコル",
+     "blocks": [
+      {
+       "p": "TCP (既定 9701) 上の改行区切り JSON (UTF-8)。プロトコル版 1.0。エージェント側から接続する。"
+      },
+      {
+       "table": {
+        "head": [
+         "種別 (t)",
+         "向き",
+         "項目"
+        ],
+        "widths": [
+         "25mm",
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "hello",
+          "Agent→Collector",
+          "agent (サーバーコード)・version・host・secret・sources (ソース名配列)"
+         ],
+         [
+          "welcome",
+          "Collector→Agent",
+          "session (セッション ID)・serverId"
+         ],
+         [
+          "batch",
+          "Agent→Collector",
+          "items[]: src (ソース名)・ts (発生日時 DateTimeOffset)・sev (重大度)・msg (本文)・raw (元の行)"
+         ],
+         [
+          "log",
+          "Agent→Collector",
+          "item (1 件)"
+         ],
+         [
+          "ack",
+          "Collector→Agent",
+          "n (受領件数)"
+         ],
+         [
+          "ping / pong",
+          "双方向",
+          "死活確認"
+         ],
+         [
+          "error",
+          "Collector→Agent",
+          "message (認証失敗・収集対象外・hello 前の送信)"
+         ],
+         [
+          "bye",
+          "Agent→Collector",
+          "切断通知"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "通知",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "経路",
+         "仕様"
+        ],
+        "widths": [
+         "30mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "メール (SMTP)",
+          "mail.smtp_host / port。平文・STARTTLS (mail.use_starttls)・SMTPS (mail.use_ssl)、AUTH LOGIN (mail.user_name / password)。件名は MIME encoded-word (=?UTF-8?B?...?=)、本文は Base64 (76 文字折り返し)。宛先はルールの mail_to、空なら mail.to_address (; 区切り)"
+         ],
+         [
+          "Teams",
+          "teams.webhook_url へ HTTP POST。teams.card_format が adaptive なら Adaptive Card (Workflows)、messagecard なら MessageCard (Incoming Webhook)。JSON は日本語をエスケープしない"
+         ],
+         [
+          "再試行",
+          "notify.retry_count 回、notify.retry_wait_ms 間隔。タイムアウトは mail.timeout_ms / teams.timeout_ms"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "外部へのネットワークアクセス",
+     "blocks": [
+      {
+       "ul": [
+        "ICMP: 端末スキャン・遅延測定・経路表示",
+        "TCP: ポート確認 (scan.default_ports)",
+        "DNS: 逆引き・宛先解決",
+        "HTTP: speed.http_download_url / upload_url、Teams Webhook",
+        "OS コマンド: arp -a (ARP テーブルの読み取り)"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "受信スタブ (LogMonitor.NotifySink) の HTTP",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "パス",
+         "内容"
+        ],
+        "widths": [
+         "45mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "/teams/webhook",
+          "Teams 投稿を受けて .json で保存"
+         ],
+         [
+          "/speedtest/download",
+          "下り測定用のデータを返す (?mb=N)"
+         ],
+         [
+          "/speedtest/upload",
+          "上り測定用に受信する"
+         ],
+         [
+          "/received",
+          "受信内容の確認"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "コマンドライン引数",
+     "blocks": [
+      {
+       "p": "LogMonitor.App は引数を取らない。LogMonitor.Agent・Probe・NotifySink・UiSmoke の引数は機能説明書の「エージェントとコマンドライン機能」の章と同じである。"
+      },
+      {
+       "table": {
+        "head": [
+         "プログラム",
+         "引数"
+        ],
+        "widths": [
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "LogMonitor.Agent",
+          "--config / --name / --host / --port / --secret / --from-beginning / --check / --help (終了コード 0〜4)"
+         ],
+         [
+          "LogMonitor.Probe",
+          "--subnet / --ports / --trace (DB 接続失敗で 2、いずれか失敗で 1)"
+         ],
+         [
+          "LogMonitor.NotifySink",
+          "--smtp-port (2525) / --http-port (8088) / --out"
+         ],
+         [
+          "LogMonitor.UiSmoke",
+          "[出力フォルダ] (DB 接続失敗で 2、描画失敗で 1)"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "処理仕様",
+   "sections": [
+    {
+     "title": "ログ行の解析 (LogLineParser)",
+     "blocks": [
+      {
+       "ul": [
+        "日時: yyyy-MM-dd HH:mm:ss[.fff] / yyyy/MM/dd HH:mm:ss / ISO 8601 / syslog 形式 (Sep 22 10:20:30) を順に当てる。",
+        "重大度: [ERROR]・ERROR:・|WARN|・<CRITICAL> などの囲みに対応し、表記ゆれ (ERR / WARNING / 致命的 等) を正規化する。",
+        "取れない場合は読み取り時刻と INFO (またはソース既定値) を採用し取りこぼさない。",
+        "重大度表記が無くても Unhandled exception / System.XxxException / 例外が発生 を含む行は ERROR とみなす。",
+        "本文は 2,000 文字、元の行は 4,000 文字で切り詰める。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "異常判定 (AlertEngine)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "方式",
+         "判定"
+        ],
+        "widths": [
+         "30mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "severity",
+          "重大度が下限以上"
+         ],
+         [
+          "keyword",
+          "; 区切りのキーワードのいずれかを含む (大文字小文字を区別しない)"
+         ],
+         [
+          "regex",
+          "正規表現に一致 (実行時間 500ms で打ち切り)"
+         ],
+         [
+          "count",
+          "重大度条件に一致した件数が期間内にしきい値以上"
+         ]
+        ]
+       }
+      },
+      {
+       "ul": [
+        "どの方式でも適用範囲 (サーバー／ログソース) と下限重大度を併用する。",
+        "ルールごとに直近 window_seconds 秒のスライディングウィンドウを持ち、受信のたびに該当ログを追加、期間外を捨て、件数が threshold_count 以上でアラートを起こす。",
+        "発生後はウィンドウを空にし、cooldown_seconds の間は同じルールを鳴らさない。抑止の状態は起動時に t_alert の実績から復元する。",
+        "アラートの詳細には判定条件・該当件数・該当ログの抜粋 ([日時] 重大度 ソース: 本文) を入れる。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "健全性スコア (SqlHealthService)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "判定",
+         "減点",
+         "既定しきい値 (設定キー)"
+        ],
+        "widths": [
+         "55mm",
+         "20mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "CPU 使用率",
+          "-25",
+          "80% 以上 (sql.cpu_warn_pct)"
+         ],
+         [
+          "Page Life Expectancy",
+          "-20",
+          "300 秒未満 (sql.ple_warn_sec)"
+         ],
+         [
+          "ブロッキング",
+          "-20",
+          "1 件以上 (sql.blocked_warn_count)"
+         ],
+         [
+          "データベースが ONLINE 以外",
+          "-20",
+          "-"
+         ],
+         [
+          "メモリ許可待ち",
+          "-15",
+          "1 件以上"
+         ],
+         [
+          "キャッシュヒット率",
+          "-10",
+          "90% 未満"
+         ],
+         [
+          "ログ使用率",
+          "-10",
+          "80% 以上 (sql.log_used_warn_pct)"
+         ],
+         [
+          "自動圧縮が有効",
+          "-5",
+          "-"
+         ]
+        ]
+       }
+      },
+      {
+       "p": "100 点から減点し、90 以上 good (良好)・70 以上 notice (注意)・40 以上 warn (警告)・それ未満 critical (危険)。接続できない場合は 0 点・down (停止)。"
+      }
+     ]
+    },
+    {
+     "title": "状態遷移",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "対象",
+         "状態"
+        ],
+        "widths": [
+         "40mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "アラート",
+          "open → ack (確認済) → closed (対応済)。ack・closed は画面のボタンで設定"
+         ],
+         [
+          "通知",
+          "pending → sent / failed、通知無効は skipped"
+         ],
+         [
+          "エージェントセッション",
+          "connected → closed (正常切断) / error (異常切断) / aborted (停止時の強制切断) / rejected (認証失敗・対象外)"
+         ],
+         [
+          "スキャン",
+          "running → completed / canceled / failed"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "定期処理",
+     "blocks": [
+      {
+       "ul": [
+        "ダッシュボード: app.dashboard_refresh_sec ごと (表示中のみ)",
+        "状態表示: 2 秒ごと",
+        "SQL Server 診断: 「5 分ごとに自動実行」チェック中のみ",
+        "NIC 実測モニタ: 1 秒ごと (開始中のみ)",
+        "SQL Server Express にはエージェント (ジョブ) が無いため、定期処理はすべて監視アプリのタイマーで行う"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "非機能",
+   "sections": [
+    {
+     "title": "性能",
+     "blocks": [
+      {
+       "ul": [
+        "端末スキャン: /24 (254 アドレス) を 64 並列・500ms で約 3 秒 (設計書の記載)。",
+        "ログ収集: Channel で非同期化し、200 件単位で 1 トランザクションに登録。",
+        "画面のログ表示は 2,000 行上限。ログ量の目安は 1 行 200〜500 バイト、1 日 10 万行で約 50MB (Express の上限 10GB に注意)。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "セキュリティ",
+     "blocks": [
+      {
+       "ul": [
+        "SQL は名前付きパラメーターで組み立てる。",
+        "エージェント接続は共有シークレットで認証する。未設定なら認証しない (ローカル検証用)。",
+        "SMTP パスワード・Webhook URL・診断先接続文字列・共有シークレットは m_setting.is_secret=1 で機密扱いとし、画面で色分けする (値自体は平文で DB に保存される)。",
+        "収集したログは監視端末の SQL Server にのみ保存し、外部へは通知本文の抜粋だけを送る。",
+        "DB へは Windows 認証 (Trusted_Connection) で接続する。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "ログ・エラー処理・可用性",
+     "blocks": [
+      {
+       "ul": [
+        "操作は t_operation_log に記録する (区分・操作・内容・結果・Windows ユーザー名・端末名)。",
+        "通知の失敗、DMV の読み取り失敗、逆引き DNS の失敗は監視全体を止めない。",
+        "未処理例外は「予期しないエラーが発生しました」で表示する (Application.ThreadException / UnhandledException)。",
+        "エージェントは切断されても再接続し、その間のログを保持する。",
+        "アプリ起動時に前回の「接続中」セッションを閉じて記録の整合性を保つ。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "設定",
+   "sections": [
+    {
+     "title": "接続文字列",
+     "blocks": [
+      {
+       "p": "探索順は 環境変数 LOGMONITOR_CONNECTION → 実行フォルダの appsettings.json (ConnectionStrings:LogMonitor) → 既定値 (Server=.\\SQLEXPRESS; Database=LogMonitorDb; Windows 認証)。接続文字列以外の設定はすべて DB の m_setting に置く。"
+      }
+     ]
+    },
+    {
+     "title": "設定項目 (m_setting)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "区分",
+         "キー",
+         "既定値",
+         "説明"
+        ],
+        "widths": [
+         "17mm",
+         "48mm",
+         "52mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "collector",
+          "collector.port",
+          "9701",
+          "エージェント受信ポート (TCP)"
+         ],
+         [
+          "collector",
+          "collector.bind_address",
+          "0.0.0.0",
+          "待ち受けアドレス"
+         ],
+         [
+          "collector",
+          "collector.auto_start",
+          "true",
+          "アプリ起動時に収集を自動開始する"
+         ],
+         [
+          "collector",
+          "collector.batch_size",
+          "200",
+          "DB へまとめて書き込む件数"
+         ],
+         [
+          "collector",
+          "collector.flush_ms",
+          "1000",
+          "書き込み間隔 (ミリ秒)"
+         ],
+         [
+          "collector",
+          "collector.shared_secret",
+          "(機密)",
+          "エージェント認証の共有シークレット"
+         ],
+         [
+          "scan",
+          "scan.default_ports",
+          "22,80,135,139,443,445,3389,1433,5985",
+          "ポート確認の既定値"
+         ],
+         [
+          "scan",
+          "scan.ping_timeout_ms",
+          "500",
+          "Ping タイムアウト"
+         ],
+         [
+          "scan",
+          "scan.parallelism",
+          "64",
+          "同時スキャン数"
+         ],
+         [
+          "scan",
+          "scan.port_timeout_ms",
+          "300",
+          "ポート確認タイムアウト"
+         ],
+         [
+          "speed",
+          "speed.ping_target",
+          "8.8.8.8",
+          "遅延測定の既定ターゲット"
+         ],
+         [
+          "speed",
+          "speed.trace_target",
+          "www.microsoft.com",
+          "経路表示の既定ターゲット"
+         ],
+         [
+          "speed",
+          "speed.http_download_url",
+          "http://127.0.0.1:8088/speedtest/download?mb=8",
+          "スループット測定 (下り) URL"
+         ],
+         [
+          "speed",
+          "speed.http_upload_url",
+          "http://127.0.0.1:8088/speedtest/upload",
+          "スループット測定 (上り) URL"
+         ],
+         [
+          "speed",
+          "speed.nic_sample_ms",
+          "3000",
+          "NIC 実測のサンプリング時間"
+         ],
+         [
+          "sql",
+          "sql.target_connection",
+          "(空欄・機密)",
+          "診断対象の接続文字列 (空欄なら本体と同じ)"
+         ],
+         [
+          "sql",
+          "sql.cpu_warn_pct",
+          "80",
+          "CPU 使用率の警告しきい値 (%)"
+         ],
+         [
+          "sql",
+          "sql.ple_warn_sec",
+          "300",
+          "PLE の警告しきい値 (秒)"
+         ],
+         [
+          "sql",
+          "sql.blocked_warn_count",
+          "1",
+          "ブロックセッション数の警告しきい値"
+         ],
+         [
+          "sql",
+          "sql.log_used_warn_pct",
+          "80",
+          "ログ使用率の警告しきい値 (%)"
+         ],
+         [
+          "mail",
+          "mail.enabled",
+          "true",
+          "メール通知を行う"
+         ],
+         [
+          "mail",
+          "mail.smtp_host",
+          "127.0.0.1",
+          "SMTP サーバー"
+         ],
+         [
+          "mail",
+          "mail.smtp_port",
+          "2525",
+          "SMTP ポート"
+         ],
+         [
+          "mail",
+          "mail.use_ssl",
+          "false",
+          "暗黙的 TLS (SMTPS) を使う"
+         ],
+         [
+          "mail",
+          "mail.use_starttls",
+          "false",
+          "STARTTLS を使う"
+         ],
+         [
+          "mail",
+          "mail.user_name",
+          "(空欄)",
+          "SMTP 認証ユーザー"
+         ],
+         [
+          "mail",
+          "mail.password",
+          "(空欄・機密)",
+          "SMTP 認証パスワード"
+         ],
+         [
+          "mail",
+          "mail.from_address",
+          "logmonitor@example.local",
+          "差出人アドレス"
+         ],
+         [
+          "mail",
+          "mail.from_name",
+          "ログ監視システム",
+          "差出人表示名"
+         ],
+         [
+          "mail",
+          "mail.to_address",
+          "ops-team@example.local",
+          "既定の宛先 (; 区切り)"
+         ],
+         [
+          "mail",
+          "mail.timeout_ms",
+          "10000",
+          "SMTP タイムアウト"
+         ],
+         [
+          "teams",
+          "teams.enabled",
+          "true",
+          "Teams 通知を行う"
+         ],
+         [
+          "teams",
+          "teams.webhook_url",
+          "(機密)",
+          "Incoming Webhook / Workflows の URL"
+         ],
+         [
+          "teams",
+          "teams.card_format",
+          "adaptive",
+          "adaptive または messagecard"
+         ],
+         [
+          "teams",
+          "teams.timeout_ms",
+          "10000",
+          "HTTP タイムアウト"
+         ],
+         [
+          "notify",
+          "notify.retry_count",
+          "2",
+          "通知失敗時の再試行回数"
+         ],
+         [
+          "notify",
+          "notify.retry_wait_ms",
+          "1500",
+          "再試行の待ち時間"
+         ],
+         [
+          "general",
+          "app.organization_name",
+          "情報システム部 運用監視チーム",
+          "画面に表示する組織名 (タイトルバー)"
+         ],
+         [
+          "general",
+          "app.dashboard_refresh_sec",
+          "15",
+          "ダッシュボード自動更新間隔 (秒)"
+         ],
+         [
+          "general",
+          "app.log_retention_days",
+          "30",
+          "ログ保持日数 (0 で無制限)"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ビルド・配置・運用",
+   "sections": [
+    {
+     "title": "ビルドと起動",
+     "blocks": [
+      {
+       "code": "powershell -File build\\setup-database.ps1 [-Server .\\SQLEXPRESS] [-DatabaseName LogMonitorDb] [-SkipDemoData]\ndotnet build LogMonitor.slnx\ndotnet run --project src\\LogMonitor.App"
+      },
+      {
+       "p": "setup-database.ps1 は db\\*.sql を UTF-8 BOM + CRLF に正規化し、:setvar DbName を書き換えた一時コピーを sqlcmd で実行する (01_schema → 02_seed_master → 03_seed_demo)。インストーラーは無い。"
+      }
+     ]
+    },
+    {
+     "title": "エージェントの配置",
+     "blocks": [
+      {
+       "ul": [
+        "④ ログ収集でサーバーとログソースを登録する。",
+        "「エージェント設定を書き出す」で agent.json を作る。",
+        "src\\LogMonitor.Agent\\bin\\... 一式と agent.json を対象サーバーへコピーし、LogMonitor.Agent.exe を実行する (--check で確認だけ)。",
+        "監視端末のファイアウォールで TCP 9701 の受信を許可する。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "バックアップ・保持",
+     "blocks": [
+      {
+       "ul": [
+        "DB は SQL Server の通常のバックアップ運用に含める (SIMPLE 復旧モデル)。設定値も DB に含まれる。",
+        "ログは app.log_retention_days (既定 30 日) を目安に、設定画面の「保持期間を過ぎたログを削除」で消す (自動削除は無い)。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "テスト",
+   "sections": [
+    {
+     "title": "単体・結合試験 (xUnit)",
+     "blocks": [
+      {
+       "p": "tests\\LogMonitor.Tests に 247 件 ([Fact] 169 件、[Theory] 15 個の InlineData 78 件)。DB を使う試験は LogMonitorDb_Test に対して実行する (build\\setup-test-database.ps1 で作成)。実行: dotnet test tests\\LogMonitor.Tests"
+      },
+      {
+       "table": {
+        "head": [
+         "ファイル",
+         "Fact",
+         "Theory (InlineData)",
+         "内容"
+        ],
+        "widths": [
+         "50mm",
+         "14mm",
+         "28mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "AgentProtocolTests",
+          "15",
+          "0",
+          "JSON 往復・壊れた行・ログ変換とフィルター"
+         ],
+         [
+          "AlertEngineTests",
+          "21",
+          "0",
+          "適用範囲・4 方式・期間・件数・抑止・本文"
+         ],
+         [
+          "AlertRuleTests",
+          "13",
+          "1 (2)",
+          "入力検査・キーワード分解・条件表示"
+         ],
+         [
+          "CollectorIntegrationTests",
+          "12",
+          "0",
+          "実 TCP 接続・認証・収集・アラート・停止 (DB 使用)"
+         ],
+         [
+          "DiagnosticsTests",
+          "23",
+          "3 (11)",
+          "Mbps 換算・ジッタ・損失・経路説明・健全性スコア"
+         ],
+         [
+          "LogLineParserTests",
+          "9",
+          "1 (4)",
+          "日時 4 書式・重大度の囲み・例外行・切り詰め"
+         ],
+         [
+          "NetworkUtilTests",
+          "9",
+          "6 (32)",
+          "CIDR 解析・展開・上限・ゾーン・ARP 解析・MAC 正規化"
+         ],
+         [
+          "NotificationDeliveryTests",
+          "5",
+          "0",
+          "試験内の SMTP / HTTP 受信側との実通信"
+         ],
+         [
+          "NotificationTests",
+          "18",
+          "1 (8)",
+          "メール・Teams の本文組み立て"
+         ],
+         [
+          "RepositoryTests",
+          "39",
+          "1 (7)",
+          "各テーブルの CRUD・検索・削除時の関連解除 (DB 使用)"
+         ],
+         [
+          "SeverityTests",
+          "5",
+          "2 (14)",
+          "表記ゆれの正規化・順位比較"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "ローカル動作検証",
+     "blocks": [
+      {
+       "p": "build\\run-local-verification.ps1 が実プロセスを起動して 26 項目を確認する: 単体試験 → DB 作成 → 受信スタブ (SMTP 2525 / HTTP 8088) → 監視アプリ起動と 9701 待ち受け → エージェント接続・送信・保存・重大度 → 異常ログでアラート・メール・Teams・再通知抑止 → ①②③ の結果 → 全画面撮影。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "制約事項・既知の課題",
+   "sections": [
+    {
+     "title": "制約事項",
+     "blocks": [
+      {
+       "ul": [
+        "監視アプリを閉じるとログ収集は止まる (仕様)。停止中のログはエージェント再接続後に保持分 (最大 20,000 行) だけ送られる。",
+        "エージェントのイベントログ監視は、対象ログによって管理者権限が必要。",
+        "traceroute は ICMP を使うため、ICMP が遮断された経路では途中で応答が途切れる。",
+        "sys.dm_os_ring_buffers から取る CPU 使用率は数十秒単位の粒度で、瞬間値ではない。",
+        "古いログの自動削除は無く、画面からの明示操作で行う。",
+        "機密扱いの設定値は DB に平文で保存される (画面で色分けするのみ)。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ソースファイル一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "ソースファイル",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ファイル",
+         "役割"
+        ],
+        "widths": [
+         "75mm",
+         "auto"
+        ],
+        "rows": [
+         [
+          "App/Program.cs",
+          "起動・DB 接続確認・未処理例外の表示"
+         ],
+         [
+          "App/Forms/MainForm.cs",
+          "メイン画面"
+         ],
+         [
+          "App/Forms/ServerForms.cs",
+          "サーバー・ログソースの編集"
+         ],
+         [
+          "App/Forms/AlertRuleEditForm.cs",
+          "ルールの編集"
+         ],
+         [
+          "App/Forms/KnownHostForms.cs",
+          "既知端末の一覧・編集"
+         ],
+         [
+          "App/Forms/FormLayout.cs",
+          "入力ダイアログのレイアウト"
+         ],
+         [
+          "App/Views/*.cs (8)",
+          "WorkspaceView と 7 画面"
+         ],
+         [
+          "App/Controls/MetricCard.cs・ThroughputChart.cs",
+          "指標カード・折れ線グラフ"
+         ],
+         [
+          "App/UiTheme.cs",
+          "配色・フォント・グリッド"
+         ],
+         [
+          "Core/Data/AppConfig.cs・SqlDatabase.cs・SettingsStore.cs",
+          "接続文字列・DB 実行・設定値 (SettingKeys)"
+         ],
+         [
+          "Core/Models/*.cs (6)",
+          "Alert / Log / Network / Severity / Speed / SqlHealth のモデル"
+         ],
+         [
+          "Core/Repositories/*.cs (5)",
+          "Alert / Diagnostics / Log / Network / Server のデータアクセス"
+         ],
+         [
+          "Core/Services/AgentProtocol.cs・LogLineParser.cs",
+          "通信プロトコル・ログ行解析 (エージェントと共有)"
+         ],
+         [
+          "Core/Services/LogCollectorService.cs",
+          "コレクタ"
+         ],
+         [
+          "Core/Services/AlertEngine.cs",
+          "異常判定"
+         ],
+         [
+          "Core/Services/NotificationService.cs・SmtpMailSender.cs・TeamsNotifier.cs",
+          "通知"
+         ],
+         [
+          "Core/Services/NetworkScanService.cs・NetworkUtil.cs",
+          "端末スキャン"
+         ],
+         [
+          "Core/Services/SpeedTestService.cs・TraceRouteService.cs",
+          "速度・経路"
+         ],
+         [
+          "Core/Services/SqlHealthService.cs",
+          "SQL 診断"
+         ],
+         [
+          "Core/Services/AppServices.cs",
+          "サービスの束ね (簡易 DI)"
+         ],
+         [
+          "Agent/Program.cs・AgentConfig.cs・AgentRunner.cs・AgentClient.cs・FileTailer.cs・EventLogTailer.cs",
+          "エージェント (引数・設定・実行・通信・ファイル追跡・イベントログ追跡)"
+         ],
+         [
+          "tools/LogMonitor.Probe/Program.cs",
+          "①②③ の画面なし実行"
+         ],
+         [
+          "tools/LogMonitor.NotifySink/*.cs",
+          "受信スタブ (SMTP・HTTP)"
+         ],
+         [
+          "tools/LogMonitor.UiSmoke/Program.cs",
+          "画面撮影"
+         ],
+         [
+          "db/01_schema.sql・02_seed_master.sql・03_seed_demo.sql",
+          "スキーマ・マスタ・デモデータ"
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
